@@ -1,0 +1,135 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-06-30T15:28:18.294527+00:00",
+  "project_name_hash": "25a6634263c1b1f6fc4697a04e2b9904ea4b042a89af59dc93ec1f5d44848a26",
+  "overview": {
+    "language": "cpp",
+    "framework": null,
+    "file_count": 1,
+    "total_loc": 6,
+    "symbol_count": 3,
+    "function_count": 1,
+    "class_count": 2,
+    "complexity_distribution": {
+      "1-5": 1,
+      "6-10": 0,
+      "11-20": 0,
+      "21-50": 0,
+      "51+": 0
+    },
+    "qt_signal_count": 0,
+    "qt_slot_count": 0,
+    "qobject_class_count": 0,
+    "ui_file_count": 0,
+    "qml_file_count": 0
+  },
+  "symbols": [
+    {
+      "id": "sym_0001",
+      "kind": "class",
+      "name_hash": "1c17082d10578d6418e2f9f321ca679898e3eb23f5998699049b670bc3619fa0",
+      "location": {
+        "file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+        "line_start": 6,
+        "line_end": 15
+      }
+    },
+    {
+      "id": "sym_0002",
+      "kind": "class",
+      "name_hash": "439ba83a8603acf954ba44067b5d150cab2ea5e629b9726c47c2249ca1f43cc8",
+      "location": {
+        "file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+        "line_start": 18,
+        "line_end": 35
+      }
+    },
+    {
+      "id": "sym_0003",
+      "kind": "function",
+      "name_hash": "0d6e4079e36703ebd37c00722f5891d28b0e2811dc114b129215123adcce3605",
+      "location": {
+        "file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+        "line_start": 37,
+        "line_end": 42
+      },
+      "signature": {
+        "params": [],
+        "is_virtual": false,
+        "is_signal": false,
+        "is_slot": false,
+        "access": "public"
+      },
+      "complexity": {
+        "cyclomatic": 1,
+        "cognitive": 0,
+        "loc": 6,
+        "param_count": 0,
+        "nesting_depth": 1
+      }
+    }
+  ],
+  "call_graph": [
+    {
+      "caller": "sym_0003",
+      "callee": "574cde2d23ea1677390d765e62ba4187652c9a2390172f7558933f7de0491745",
+      "call_type": "virtual_call",
+      "location": {
+        "file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+        "line_start": 40,
+        "line_end": 40
+      },
+      "is_qt_connect": false
+    }
+  ],
+  "data_flow": [
+    {
+      "var_hash": "0e6a8e0b849ed9b064c5a25e1ee5592f427e3eb9d250e42069ce46147d00e8d4",
+      "type": "929260ad9b9ea9fe0f3553dd964f4ff3deb5792efd031a2b90f573fe91f012bb",
+      "scope": "local",
+      "defined_at": {
+        "file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+        "line_start": 39,
+        "line_end": 39
+      },
+      "used_at": [
+        {
+          "file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+          "line_start": 40,
+          "line_end": 40
+        }
+      ],
+      "is_escaped": false
+    }
+  ],
+  "control_flow": [
+    {
+      "symbol_id": "sym_0003",
+      "basic_block_count": 1,
+      "branch_points": 0,
+      "loop_count": 0
+    }
+  ],
+  "type_graph": [
+    {
+      "source_type_hash": "439ba83a8603acf954ba44067b5d150cab2ea5e629b9726c47c2249ca1f43cc8",
+      "target_type_hash": "c4ec266a37e0763cdeb71f5425bcb61c73c061a96f60a546a963b9db268c7354",
+      "relation": "inherits"
+    }
+  ],
+  "module_graph": [
+    {
+      "source_file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+      "target_file_hash": "473287f8298dba7163a897908958f7c0eae733e25d2e027992ea2edc9bed2fa8",
+      "dep_type": "include",
+      "is_qt": false
+    },
+    {
+      "source_file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+      "target_file_hash": "b0d51c58c8b9c1f458fadf16c7d375630ef51da4df81915893b05c0fa4ed8bc6",
+      "dep_type": "include",
+      "is_qt": false
+    }
+  ],
+  "qt_summary": null
+}

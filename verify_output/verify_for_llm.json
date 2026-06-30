@@ -1,0 +1,75 @@
+{
+  "project_overview": {
+    "language": "cpp",
+    "framework": null,
+    "file_count": 1,
+    "total_loc": 6,
+    "symbol_count": 3,
+    "function_count": 1,
+    "class_count": 2,
+    "complexity_distribution": {
+      "1-5": 1,
+      "6-10": 0,
+      "11-20": 0,
+      "21-50": 0,
+      "51+": 0
+    },
+    "qt_signal_count": 0,
+    "qt_slot_count": 0,
+    "qobject_class_count": 0,
+    "ui_file_count": 0,
+    "qml_file_count": 0
+  },
+  "symbols": [
+    {
+      "id": "sym_0001",
+      "kind": "class",
+      "name_hash": "1c17082d10578d6418e2f9f321ca679898e3eb23f5998699049b670bc3619fa0",
+      "complexity": {},
+      "has_virtual": false,
+      "param_count": 0,
+      "param_types": []
+    },
+    {
+      "id": "sym_0002",
+      "kind": "class",
+      "name_hash": "439ba83a8603acf954ba44067b5d150cab2ea5e629b9726c47c2249ca1f43cc8",
+      "complexity": {},
+      "has_virtual": false,
+      "param_count": 0,
+      "param_types": []
+    },
+    {
+      "id": "sym_0003",
+      "kind": "function",
+      "name_hash": "0d6e4079e36703ebd37c00722f5891d28b0e2811dc114b129215123adcce3605",
+      "complexity": {
+        "cyclomatic": 1,
+        "cognitive": 0,
+        "loc": 6,
+        "param_count": 0,
+        "nesting_depth": 1
+      },
+      "has_virtual": false,
+      "param_count": 0,
+      "param_types": []
+    }
+  ],
+  "call_graph_summary": {
+    "total_edges": 1,
+    "sample_edges": [
+      {
+        "caller": "sym_0003",
+        "callee": "574cde2d23ea1677390d765e62ba4187652c9a2390172f7558933f7de0491745",
+        "call_type": "virtual_call",
+        "location": {
+          "file_hash": "21d70bd62d464486f25f580a4c6d52d8f5d96afc334e7a06c6f566ffd31bfd84",
+          "line_start": 40,
+          "line_end": 40
+        },
+        "is_qt_connect": false
+      }
+    ]
+  },
+  "privacy_note": "All identifier names have been replaced with SHA256 hashes. Original source code has NOT been transmitted. This IR contains structural metadata only — function signatures (types), call relationships, complexity metrics. It is mathematically infeasible to reconstruct the original source code from this information alone."
+}
