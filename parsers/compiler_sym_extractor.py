@@ -154,17 +154,27 @@ class MSVCBackend(CompilerBackend):
                 self._undname_path = Path(undname)
             return
 
-        # 2. 扫描常见 VS 安装路径
+        # 2. 扫描常见 VS 安装路径 (包括 VS2026=版本18)
         candidates = []
-        for vs_year in ["2022", "2019", "2017"]:
-            base = Path(f"C:/Program Files/Microsoft Visual Studio/{vs_year}")
-            if base.exists():
-                for edition in ["Community", "Professional", "Enterprise", "BuildTools"]:
-                    vc = base / edition / "VC" / "Tools" / "MSVC"
+        # Program Files (x86) — VS BuildTools 通常在这里
+        for base_name in [
+            "C:/Program Files (x86)/Microsoft Visual Studio",
+            "C:/Program Files/Microsoft Visual Studio",
+        ]:
+            base = Path(base_name)
+            if not base.exists():
+                continue
+            # 遍历版本目录 (如 "18"=VS2026, "17"=VS2022, "16"=2019, "15"=2017)
+            for vs_ver_dir in base.iterdir():
+                if not vs_ver_dir.is_dir():
+                    continue
+                for edition in ["BuildTools", "Community", "Professional", "Enterprise"]:
+                    vc = vs_ver_dir / edition / "VC" / "Tools" / "MSVC"
                     if vc.exists():
-                        for ver in sorted(vc.iterdir(), reverse=True):
-                            bin_dir = ver / "bin" / "Hostx64" / "x64"
-                            candidates.append(bin_dir)
+                        for msvc_ver in sorted(vc.iterdir(), reverse=True):
+                            bin_dir = msvc_ver / "bin" / "Hostx64" / "x64"
+                            if bin_dir.exists():
+                                candidates.append(bin_dir)
 
         # 3. vswhere (VS 2017+)
         try:
@@ -402,14 +412,14 @@ class MinGWBackend(CompilerBackend):
 
     def _find_tools(self):
         """自动查找 MinGW 工具链"""
-        # Common MinGW installations
+        # 1. 先检查 PATH（MinGW 可能在 PATH 中）
         for tool in ["objdump", "nm", "c++filt"]:
             path = shutil.which(tool)
             if path:
                 setattr(self, f"_{tool}path", Path(path))
 
         if not self._objdump_path:
-            # 扫描 MinGW 安装路径
+            # 2. 扫描已知安装路径
             candidates = [
                 Path("C:/msys64/mingw64/bin"),
                 Path("C:/msys64/ucrt64/bin"),
@@ -417,6 +427,29 @@ class MinGWBackend(CompilerBackend):
                 Path("C:/mingw64/bin"),
                 Path("C:/MinGW/bin"),
             ]
+
+            # 3. 扫描 CLion 捆绑的 MinGW (CLion 2018+ 都捆绑 MinGW)
+            jetbrains_base = Path("C:/Program Files/JetBrains")
+            if jetbrains_base.exists():
+                for clion_dir in sorted(jetbrains_base.iterdir(), reverse=True):
+                    if clion_dir.name.startswith("CLion"):
+                        mingw_bin = clion_dir / "bin" / "mingw" / "bin"
+                        if mingw_bin.exists():
+                            candidates.append(mingw_bin)
+                            break
+
+            # 4. 扫描 AppData 中的 Toolbox 安装
+            import os
+            local = Path(os.environ.get("LOCALAPPDATA", "C:/Users"))
+            toolbox_jetbrains = local / "Programs" / "JetBrains"
+            if toolbox_jetbrains.exists():
+                for clion_dir in sorted(toolbox_jetbrains.iterdir(), reverse=True):
+                    if clion_dir.name.startswith("CLion"):
+                        mingw_bin = clion_dir / "bin" / "mingw" / "bin"
+                        if mingw_bin.exists():
+                            candidates.append(mingw_bin)
+                            break
+
             for bin_dir in candidates:
                 d = bin_dir / "objdump.exe"
                 if d.exists():
@@ -429,26 +462,28 @@ class MinGWBackend(CompilerBackend):
         return self._objdump_path is not None or self._nm_path is not None
 
     def extract_symbols(self, obj_file: Path) -> ObjectFileReport:
-        tool = self._nm_path or self._objdump_path
-        if not tool:
+        """
+        从 MinGW .o 文件提取符号表。
+
+        MinGW 在 Windows 上生成 COFF 格式的 .o 文件。
+        不能直接使用 nm -C (COFF 不支持 demangle)，
+        需要使用 nm -g 获取外部符号, 然后手动 c++filt 解修饰。
+        """
+        if not self._nm_path and not self._objdump_path:
             return ObjectFileReport(
                 file_path=obj_file, compiler="mingw",
                 raw_output="ERROR: objdump/nm not found"
             )
 
+        # 使用 nm -g 获取外部符号 (BSD 格式: address class name)
+        nm_tool = self._nm_path or self._objdump_path
         try:
-            if self._nm_path:
-                result = subprocess.run(
-                    [str(self._nm_path), "-C", str(obj_file)],
-                    capture_output=True, text=True, timeout=30, encoding="utf-8",
-                    errors="replace",
-                )
-            else:
-                result = subprocess.run(
-                    [str(self._objdump_path), "-t", "-C", str(obj_file)],
-                    capture_output=True, text=True, timeout=30, encoding="utf-8",
-                    errors="replace",
-                )
+            # 尝试 nm -g 获取外部符号
+            result = subprocess.run(
+                [str(nm_tool), "-g", str(obj_file)],
+                capture_output=True, text=True, timeout=30, encoding="utf-8",
+                errors="replace",
+            )
             raw = result.stdout
         except Exception as e:
             return ObjectFileReport(
@@ -460,30 +495,48 @@ class MinGWBackend(CompilerBackend):
             file_path=obj_file, compiler="mingw", raw_output=raw,
         )
 
-        # 解析 nm -C 输出
-        # 格式: 0000000000000000 T func_name(int, double)
-        #       U printf
-        nm_pattern = re.compile(
-            r'^\s*([\dA-Fa-f]+)\s+([A-Za-z?])\s+(.+)$', re.MULTILINE
+        # 解析 BSD 格式符号表:
+        #   0000000000000000 T mangled_name       → defined function
+        #                    U mangled_name       → undefined reference
+        # 注意: undefined 符号的 address 栏是 16 个空格, 不是 0
+        bsd_pattern = re.compile(
+            r'^\s*([\dA-Fa-f]{16}|[ ]{16})\s+([A-Za-z?])\s+(.+)$',
+            re.MULTILINE,
         )
 
-        for match in nm_pattern.finditer(raw):
-            addr = match.group(1)
+        for match in bsd_pattern.finditer(raw):
+            addr_str = match.group(1).strip()
             stype = match.group(2)
-            demangled = match.group(3).strip()
+            name = match.group(3).strip()
 
-            # stype: T/t = text, D/d = data, B/b = bss, U = undefined
-            is_defined = stype.isupper()  # uppercase = external
-            kind = "function" if stype.lower() == 't' else "data"
+            # 跳过段符号 (section symbols)
+            if name.startswith("."):
+                continue
+
+            # 解修饰
+            demangled = self._demangle_name(name)
+
+            # stype: T/t = text, D/d = data, B/b = bss, U/u = undefined
+            is_defined = stype.isupper() and stype not in ('U',)
             section = {
                 'T': 'text', 't': 'text',
                 'D': 'data', 'd': 'data',
-                'B': 'bss', 'b': 'bss',
-                'U': 'undef',
+                'B': 'bss',  'b': 'bss',
+                'U': 'undef', 'u': 'undef',
+                'R': 'rodata', 'r': 'rodata',
             }.get(stype.upper(), 'other')
 
+            kind = "function" if stype.lower() == 't' else "data"
+            # U 类型也可能是函数引用
+            if stype.upper() == 'U' and '(' in demangled:
+                kind = "function"
+
+            # 过滤: 跳过低信息量符号
+            if self._should_skip_symbol(demangled):
+                continue
+
             sym = CompilerSymbol(
-                name=demangled,
+                name=name,
                 demangled=demangled,
                 kind=kind,
                 is_defined=(section != "undef"),
@@ -502,6 +555,59 @@ class MinGWBackend(CompilerBackend):
                 report.undefined_symbols.append(sym)
 
         return report
+
+    def _demangle_name(self, name: str) -> str:
+        """使用 c++filt 解修饰 C++ 名称"""
+        # 如果不像是修饰名 (不以 _Z 开头), 直接返回
+        if not name.startswith("_Z") and not name.startswith("?"):
+            return name
+
+        if self._cxxfilt_path and self._cxxfilt_path.exists():
+            try:
+                result = subprocess.run(
+                    [str(self._cxxfilt_path), name],
+                    capture_output=True, text=True, timeout=5,
+                )
+                demangled = result.stdout.strip()
+                if demangled and demangled != name:
+                    return demangled
+            except Exception:
+                pass
+
+        # 回退: 尝试 PATH 中的 c++filt
+        cxxfilt = shutil.which("c++filt")
+        if cxxfilt:
+            try:
+                result = subprocess.run(
+                    [cxxfilt, name],
+                    capture_output=True, text=True, timeout=5,
+                )
+                demangled = result.stdout.strip()
+                if demangled:
+                    return demangled
+            except Exception:
+                pass
+
+        return name
+
+    def _should_skip_symbol(self, demangled: str) -> bool:
+        """过滤编译器生成的内部符号"""
+        skip_prefixes = (
+            "__gnu", "__cxx", "__gxx", "__clang",
+            "vtable for __", "VTT for __",
+            "typeinfo for __", "typeinfo name for __",
+            "guard variable for",
+            "__tcf_",  # thread cleanup function
+            "_GLOBAL__sub_I_",  # global initializer
+            "__static_initialization",
+            "virtual thunk",
+            "non-virtual thunk",
+            "covariant return",
+        )
+        for prefix in skip_prefixes:
+            if demangled.startswith(prefix):
+                return True
+        return False
 
     def demangle(self, name: str) -> str:
         """解修饰 Itanium C++ ABI 名称"""
@@ -669,12 +775,29 @@ class CompilerSymbolExtractor:
         )
 
     def _extract_one(self, obj_file: Path) -> ObjectFileReport | None:
-        """用第一个可用的后端提取一个文件的符号表"""
+        """用最佳后端提取一个文件的符号表。
+
+        可能有多个后端都能解析同一个 .o/.obj 文件
+        (例如 dumpbin 和 nm 都能读 COFF 格式)。
+        选择能识别出最多函数符号的后端。
+        """
+        best_report = None
+        best_func_count = -1
+
         for backend in self.backends:
-            report = backend.extract_symbols(obj_file)
-            if report and (report.defined_symbols or report.undefined_symbols):
-                return report
-        return None
+            try:
+                report = backend.extract_symbols(obj_file)
+                if report and (report.defined_symbols or report.undefined_symbols):
+                    func_count = sum(1 for s in report.defined_symbols if s.kind == "function")
+                    undef_count = sum(1 for s in report.undefined_symbols if s.kind == "function")
+                    total_funcs = func_count + undef_count
+                    if total_funcs > best_func_count:
+                        best_func_count = total_funcs
+                        best_report = report
+            except Exception:
+                continue
+
+        return best_report
 
     def _build_ir_from_symbols(
         self,
