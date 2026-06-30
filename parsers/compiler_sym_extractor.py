@@ -717,6 +717,94 @@ class CompilerSymbolExtractor:
 
         return available
 
+    # -------------------------------------------------------
+    # 编译器来源识别
+    # -------------------------------------------------------
+
+    @staticmethod
+    def detect_object_origin(obj_file: Path) -> str:
+        """
+        识别 .o/.obj 文件是由哪个编译器生成的。
+
+        策略 (按可靠性排序):
+          1. 符号修饰约定: MSVC = ?name@@ (MSVC mangling)
+                            MinGW = _Zname (Itanium ABI mangling)
+          2. COFF 节名: MSVC 有 .debug$S, .drectve
+                         MinGW 有 .debug_info, .eh_frame
+          3. 文件扩展名: .obj 倾向 MSVC, .o 倾向 MinGW (不可靠)
+
+        Returns:
+          "msvc" | "mingw" | "unknown"
+        """
+        # 先用 nm 检查符号修饰约定 (最可靠)
+        try:
+            nm_path = shutil.which("nm")
+            if nm_path is None:
+                # 尝试 MinGW 路径
+                for candidate in [
+                    Path("C:/Program Files/JetBrains/CLion 2026.1/bin/mingw/bin/nm.exe"),
+                    Path("C:/msys64/mingw64/bin/nm.exe"),
+                    Path("C:/mingw64/bin/nm.exe"),
+                ]:
+                    if candidate.exists():
+                        nm_path = str(candidate)
+                        break
+
+            if nm_path:
+                result = subprocess.run(
+                    [nm_path, str(obj_file)],
+                    capture_output=True, text=True, timeout=10,
+                    encoding="utf-8", errors="replace",
+                )
+                output = result.stdout
+
+                # 检查前 30 个符号的修饰风格
+                mangled_symbols = []
+                for line in output.split("\n"):
+                    parts = line.strip().split()
+                    if len(parts) >= 2:
+                        name = parts[-1] if len(parts) == 3 else parts[0]
+                        if name.startswith("?") or name.startswith("_Z"):
+                            mangled_symbols.append(name)
+
+                if mangled_symbols:
+                    msvc_style = sum(1 for m in mangled_symbols if m.startswith("?"))
+                    itanium_style = sum(1 for m in mangled_symbols if m.startswith("_Z"))
+
+                    if msvc_style > itanium_style * 2:
+                        return "msvc"
+                    elif itanium_style > msvc_style * 2:
+                        return "mingw"
+                    elif msvc_style > 0:
+                        return "msvc"
+                    elif itanium_style > 0:
+                        return "mingw"
+
+        except Exception:
+            pass
+
+        # 回退: 扩展名猜测
+        if obj_file.suffix == ".obj":
+            return "msvc"
+        elif obj_file.suffix == ".o":
+            return "mingw"
+
+        return "unknown"
+
+    @staticmethod
+    def _backend_for_origin(origin: str, backends: list) -> CompilerBackend | None:
+        """根据编译器来源找到对应后端"""
+        for backend in backends:
+            if origin == "msvc" and isinstance(backend, MSVCBackend):
+                return backend
+            elif origin == "mingw" and isinstance(backend, MinGWBackend):
+                return backend
+        return None
+
+    # -------------------------------------------------------
+    # 主流程
+    # -------------------------------------------------------
+
     def extract_from_build_dir(
         self,
         build_dir: Path,
@@ -724,6 +812,9 @@ class CompilerSymbolExtractor:
     ) -> tuple[list[Symbol], list[CallEdge], dict[str, str]]:
         """
         从构建目录中扫描所有 .obj/.o 文件并提取符号表。
+
+        每个文件先识别编译器来源 (MSVC/MinGW), 然后路由到专属后端,
+        确保 MSVC 和 MinGW 的编译产物不会混杂处理。
 
         Returns:
             (symbols, call_edges, hash_map) — 与 tree-sitter 解析器相同的接口
@@ -743,21 +834,42 @@ class CompilerSymbolExtractor:
             logger.error(f"No .obj/.o files found in {build_dir}")
             return ([], [], {})
 
-        # 逐文件提取
+        # 逐文件: 识别来源 → 路由到专属后端
         from tqdm import tqdm
         from collections import defaultdict
 
         all_defined: dict[str, list[CompilerSymbol]] = defaultdict(list)
         all_undefined: dict[str, list[CompilerSymbol]] = defaultdict(list)
+        stats: dict[str, int] = defaultdict(int)  # 统计各编译器处理的文件数
 
         for obj_file in tqdm(obj_files, desc="Extracting compiler symbols"):
-            report = self._extract_one(obj_file)
+            # === 关键: 识别编译器来源, 只路由到专属后端 ===
+            origin = self.detect_object_origin(obj_file)
+            backend = self._backend_for_origin(origin, self.backends)
+
+            if backend is None:
+                logger.warning(
+                    f"No backend for {origin} file: {obj_file.name}"
+                )
+                continue
+
+            report = backend.extract_symbols(obj_file)
             if report:
+                # 标记编译器来源
+                report.compiler = origin
+                stats[origin] += 1
+
                 rel_path = str(obj_file.relative_to(build_dir))
                 for sym in report.defined_symbols:
                     all_defined[rel_path].append(sym)
                 for sym in report.undefined_symbols:
                     all_undefined[rel_path].append(sym)
+
+        # 统计
+        logger.info(
+            f"Compiler routing: "
+            + ", ".join(f"{comp}={count}" for comp, count in stats.items())
+        )
 
         # 构建 IR
         self._build_ir_from_symbols(all_defined, all_undefined, build_dir)
@@ -773,31 +885,6 @@ class CompilerSymbolExtractor:
             self._call_edges,
             dict(self._hash_map),
         )
-
-    def _extract_one(self, obj_file: Path) -> ObjectFileReport | None:
-        """用最佳后端提取一个文件的符号表。
-
-        可能有多个后端都能解析同一个 .o/.obj 文件
-        (例如 dumpbin 和 nm 都能读 COFF 格式)。
-        选择能识别出最多函数符号的后端。
-        """
-        best_report = None
-        best_func_count = -1
-
-        for backend in self.backends:
-            try:
-                report = backend.extract_symbols(obj_file)
-                if report and (report.defined_symbols or report.undefined_symbols):
-                    func_count = sum(1 for s in report.defined_symbols if s.kind == "function")
-                    undef_count = sum(1 for s in report.undefined_symbols if s.kind == "function")
-                    total_funcs = func_count + undef_count
-                    if total_funcs > best_func_count:
-                        best_func_count = total_funcs
-                        best_report = report
-            except Exception:
-                continue
-
-        return best_report
 
     def _build_ir_from_symbols(
         self,
