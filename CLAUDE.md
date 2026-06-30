@@ -7,23 +7,32 @@
 ### 核心设计原则
 
 1. **源码不出本地**：原始代码始终保留在本地边界内，仅向云端传输去标识化的结构化 IR
-2. **确定性工具做解析**：语法级别任务由 tree-sitter / Clang 等成熟工具完成，不用 LLM 做 parser
+2. **确定性工具做解析**：语法级别任务由 tree-sitter / Clang / 编译器符号表 (MSVC/MinGW) 完成，不用 LLM 做 parser
 3. **LLM 做推理**：大模型接收调用图、类型图、复杂度指标等结构化 IR，提供架构理解、调试建议、影响分析
 4. **人在回路**：用户是最终决策者，桥接云端建议与本地代码
 
 ### 架构总览
 
 ```
-源码 (本地) → [Layer 1: tree-sitter/Clang 解析] → [Layer 2: 本地 LLM 语义摘要(可选)]
-                                                          │
-                                                    结构化 IR (JSON)
-                                                          │
-                                              ═══════ 隐私边界 ═══════
-                                                          │
-                                              [Layer 3: 云端大模型推理]
-                                                          │
-                                              [Layer 4: 人在回路]
+源码 (本地) → [Layer 1: tree-sitter | Clang | MSVC/MinGW 编译器符号表]
+                → [Layer 2: 本地 LLM 语义摘要(可选)]
+                              │
+                        结构化 IR (JSON)
+                              │
+                  ═══════ 隐私边界 ═══════
+                              │
+                  [Layer 3: 云端大模型推理]
+                              │
+                  [Layer 4: 人在回路]
 ```
+
+### 三种分析后端
+
+| 后端 | 命令 | 精度 | 前提条件 |
+|------|------|------|----------|
+| **tree-sitter** | `--backend treesitter` | 语法级 | 零依赖 |
+| **Clang** | `--backend clang --compile-commands compile_commands.json` | 语义级 | libclang + 编译数据库 |
+| **compiler** | `--backend compiler --build-dir ./build` | 编译器符号表 (最高) | MSVC 或 MinGW + 已编译的项目 |
 
 ---
 

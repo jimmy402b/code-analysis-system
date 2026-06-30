@@ -4,9 +4,16 @@
 """
 代码分析流水线的主入口。
 
+支持三种分析后端 (--backend):
+  treesitter (默认): 零依赖, 语法级解析, 任何项目立即可用
+  clang:             LibClang 语义解析, 需要 compile_commands.json
+  compiler:          MSVC/MinGW 编译器符号表, 需要已编译的 .obj/.o 文件
+                     这是精度最高的后端 —— 它读取编译器内部的符号表,
+                     即编译器用来生成机器码的同一份数据。
+
 流程:
-  1. 遍历项目文件
-  2. 调用解析器 (tree-sitter / Clang) 提取符号和关系
+  1. 遍历项目文件 / 扫描构建产物
+  2. 调用解析器提取符号和关系
   3. 可选: 本地 LLM 生成语义摘要
   4. 去标识化处理
   5. 构建完整 IR
@@ -14,12 +21,12 @@
   7. 输出 JSON
 
 用法:
-  python ir_generator.py \
-      --project ./test_targets/FinceptTerminal \
-      --language cpp \
-      --output ir_output/FinceptTerminal.ir.json \
-      --privacy-level standard \
-      --summary
+  # 零依赖快速分析 (tree-sitter)
+  python ir_generator.py --project ./src --language cpp --output ir.json
+
+  # 编译器符号表分析 (必须已有 MSVC 或 MinGW 编译产物)
+  python ir_generator.py --project ./src --language cpp --backend compiler \
+      --build-dir ./build/Release --output ir.json
 """
 
 from __future__ import annotations
@@ -54,12 +61,21 @@ from utils import FileCategory, ProjectWalker
               help="Privacy protection level")
 @click.option("--summary", is_flag=True, default=False,
               help="Enable local LLM semantic summarization")
+@click.option("--backend", default="treesitter",
+              type=click.Choice(["treesitter", "clang", "compiler"]),
+              help="Analysis backend: treesitter (fast, zero-dep), "
+                   "clang (semantic), compiler (MSVC/MinGW symbol table)")
+@click.option("--build-dir", default=None, type=click.Path(exists=True),
+              help="Build directory (required for --backend compiler)")
+@click.option("--compile-commands", default=None, type=click.Path(exists=True),
+              help="compile_commands.json path (for --backend clang)")
 @click.option("--config", default=None, type=click.Path(exists=True),
               help="Path to config YAML file")
 @click.option("--verbose", is_flag=True, default=False,
               help="Enable verbose logging")
 def main(project: str, language: str, output: str, privacy_level: str,
-         summary: bool, config: str, verbose: bool):
+         summary: bool, backend: str, build_dir: str, compile_commands: str,
+         config: str, verbose: bool):
     """生成本地化代码分析的中间表示 (IR)"""
 
     # 日志设置
@@ -97,27 +113,58 @@ def main(project: str, language: str, output: str, privacy_level: str,
         sys.exit(1)
 
     # -----------------------------------------------------------
-    # Phase 2: 解析
+    # Phase 2: 解析 (多后端路由)
     # -----------------------------------------------------------
-    logger.info("Phase 2/5: Parsing source files...")
+    logger.info(f"Phase 2/5: Parsing source files (backend: {backend})...")
 
-    if language == "cpp":
-        parser = CppQtParser()
-    else:
-        logger.error(f"Unsupported language: {language}")
-        sys.exit(1)
+    hash_map: dict[str, str] = {}
+    qt_summary = None
 
-    (
-        symbols,
-        call_edges,
-        data_flows,
-        control_flows,
-        type_edges,
-        module_deps,
-        overview,
-        qt_summary,
-        hash_map,
-    ) = parser.parse_project(project_path)
+    if backend == "treesitter":
+        if language == "cpp":
+            parser = CppQtParser()
+        else:
+            logger.error(f"Unsupported language for tree-sitter: {language}")
+            sys.exit(1)
+
+        (
+            symbols, call_edges, data_flows, control_flows,
+            type_edges, module_deps, overview, qt_summary, hash_map,
+        ) = parser.parse_project(project_path)
+
+    elif backend == "clang":
+        from parsers.clang_symbol_table import ClangSymbolTableParser
+        clang_parser = ClangSymbolTableParser(compile_commands)
+        symbols, call_edges, type_edges, hash_map = clang_parser.parse_project(
+            project_path, compile_commands
+        )
+        data_flows, control_flows, module_deps = [], [], []
+        overview = ProjectOverview(
+            language=language,
+            symbol_count=len(symbols),
+            function_count=sum(1 for s in symbols if s.kind in
+                (SymbolKind.FUNCTION, SymbolKind.METHOD, SymbolKind.CONSTRUCTOR,
+                 SymbolKind.DESTRUCTOR, SymbolKind.SIGNAL, SymbolKind.SLOT)),
+            class_count=sum(1 for s in symbols
+                          if s.kind in (SymbolKind.CLASS, SymbolKind.STRUCT)),
+        )
+
+    elif backend == "compiler":
+        if not build_dir:
+            logger.error("--build-dir required for --backend compiler")
+            sys.exit(1)
+        from parsers.compiler_sym_extractor import CompilerSymbolExtractor
+        comp_extractor = CompilerSymbolExtractor()
+        symbols, call_edges, hash_map = comp_extractor.extract_from_build_dir(
+            Path(build_dir), project_path
+        )
+        data_flows, control_flows, type_edges, module_deps = [], [], [], []
+        overview = ProjectOverview(
+            language=language,
+            symbol_count=len(symbols),
+            function_count=sum(1 for s in symbols if s.kind == SymbolKind.FUNCTION),
+            class_count=sum(1 for s in symbols if s.kind == SymbolKind.CLASS),
+        )
 
     logger.info(f"  Extracted {len(symbols)} symbols")
 
