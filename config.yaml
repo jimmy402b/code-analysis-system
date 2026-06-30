@@ -1,0 +1,207 @@
+# ============================================================
+# Code Analysis System — 系统配置文件
+# ============================================================
+
+system:
+  name: "Code Analysis System"
+  version: "0.1.0"
+  log_level: "INFO"  # DEBUG | INFO | WARNING | ERROR
+
+# --------------------------------------------------------
+# 项目路径
+# --------------------------------------------------------
+paths:
+  output_dir: "./ir_output"
+  test_targets_dir: "./test_targets"
+  cache_dir: "./.cache"
+
+# --------------------------------------------------------
+# Tree-sitter 解析配置
+# --------------------------------------------------------
+parsing:
+  # 支持的语言
+  languages:
+    cpp:
+      enabled: true
+      tree_sitter_package: "tree-sitter-cpp"
+      # Qt 特有模式文件
+      qt_patterns: "./parsers/qt_patterns.py"
+      # 排除文件模式
+      exclude_patterns:
+        - "moc_*.cpp"         # MOC 生成的代码
+        - "ui_*.h"            # UIC 生成的代码
+        - "qrc_*.cpp"         # QRC 编译产物
+        - "*.moc"             # 中间文件
+        - "*_autogen/*"       # CMake 自动生成
+        - "build/*"
+        - "cmake-build-*/*"
+        - "3rdparty/*"
+        - "third_party/*"
+        - "vendor/*"
+      # 需要解析的扩展名
+      extensions:
+        - ".cpp"
+        - ".cc"
+        - ".cxx"
+        - ".h"
+        - ".hpp"
+        - ".hxx"
+      # 额外解析
+      parse_ui_files: true     # .ui XML 文件
+      parse_qml_files: true    # .qml 文件
+      parse_qrc_files: true    # .qrc 资源文件
+      parse_pro_files: true    # .pro 项目文件
+
+  # Tree-sitter 通用配置
+  treesitter:
+    # 是否使用增量解析
+    incremental: true
+    # 最大单文件大小 (bytes)，超过将跳过
+    max_file_size: 1048576  # 1MB
+
+# --------------------------------------------------------
+# IR 生成配置
+# --------------------------------------------------------
+ir_generation:
+  # IR Schema 版本
+  schema_version: "1.0.0"
+
+  # 输出格式
+  output_format: "json"  # json | msgpack
+
+  # 是否压缩输出
+  compress: false
+
+  # 分析深度
+  analysis_depth:
+    # 符号提取
+    extract_symbols: true
+    # 调用图构建
+    build_call_graph: true
+    # 数据流分析
+    build_data_flow: true
+    # 控制流分析 (每个函数)
+    build_control_flow: true
+    # 类型图
+    build_type_graph: true
+    # 模块依赖图
+    build_module_graph: true
+    # 复杂度计算
+    compute_complexity: true
+
+  # 调用图构建策略
+  call_graph:
+    # 静态调用解析
+    static_calls: true
+    # 虚函数解析 (通过类型分析推断具体调用目标)
+    virtual_calls: true
+    # Qt Signal/Slot 连接
+    qt_signals_slots: true
+    # 函数指针/回调 (尽力而为)
+    function_pointers: false
+
+# --------------------------------------------------------
+# 隐私保护配置
+# --------------------------------------------------------
+privacy:
+  # 隐私级别: minimal | standard | verbose
+  level: "standard"
+
+  # 去标识化方法
+  deidentification:
+    # 哈希算法
+    hash_algorithm: "sha256"
+    # 保留哈希长度 (0=完整)
+    hash_truncate: 0
+
+  # 字段级别的去标识化策略
+  field_rules:
+    # 必须去标识化 (始终哈希)
+    deidentify_always:
+      - "symbol_name"        # 函数/类/变量名
+      - "variable_name"
+      - "string_literal"
+      - "comment_text"
+
+    # 条件去标识化 (minimal/standard 级别去标识化)
+    deidentify_conditional:
+      - "file_path"           # standard: 哈希, verbose: 保留
+      - "namespace"           # standard: 保留, minimal: 哈希
+
+    # 始终保留 (类型信息无法还原源码)
+    retain_always:
+      - "parameter_types"
+      - "return_type"
+      - "complexity_metrics"
+      - "call_graph_topology"
+      - "inheritance_chain"
+
+  # 敏感关键词 (额外遮蔽)
+  sensitive_patterns:
+    - "password"
+    - "secret"
+    - "api_key"
+    - "token"
+    - "private_key"
+    - "credential"
+
+# --------------------------------------------------------
+# 本地 LLM 配置 (可选 — 语义摘要)
+# --------------------------------------------------------
+local_llm:
+  enabled: false  # 默认关闭，按需启用
+
+  # ollama 配置 (推荐)
+  ollama:
+    host: "http://localhost:11434"
+    model: "qwen3-coder:7b-q4_K_M"  # ~4.5GB VRAM, 适合 RTX 2060S
+    timeout: 120
+
+  # 备选: llama.cpp 直接调用
+  llama_cpp:
+    enabled: false
+    model_path: ""
+
+  # 摘要选项
+  summarization:
+    max_tokens_per_function: 64
+    batch_size: 10            # 每批处理函数数
+    temperature: 0.0          # 确定性输出
+
+# --------------------------------------------------------
+# 云端 LLM 配置 (大模型推理)
+# --------------------------------------------------------
+cloud_llm:
+  # 使用方式: 通过 MCP Server 连接
+  mcp_server:
+    host: "127.0.0.1"
+    port: 9595
+    # MCP 协议版本
+    protocol_version: "2024-11-05"
+
+# --------------------------------------------------------
+# Clang 工具链 (可选，用于更精确的 C++ 分析)
+# --------------------------------------------------------
+clang:
+  enabled: true
+  # clang 可执行文件路径 (留空自动查找)
+  binary_path: ""
+  # 使用 clang-check 做更精确的调用图
+  use_clang_callgraph: true
+  # 编译数据库 (compile_commands.json) 路径
+  compile_commands: ""
+
+# --------------------------------------------------------
+# 测试目标配置
+# --------------------------------------------------------
+test_targets:
+  fincept_terminal:
+    name: "FinceptTerminal"
+    repo: "https://github.com/Fincept-Corporation/FinceptTerminal.git"
+    local_path: "./test_targets/FinceptTerminal"
+    language: "cpp"
+    framework: "qt"
+    # 预期的项目规模 (用于验证)
+    expected_scale:
+      min_files: 20
+      max_files: 200

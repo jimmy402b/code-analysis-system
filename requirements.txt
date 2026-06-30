@@ -1,0 +1,58 @@
+# ============================================================
+# Code Analysis System — Python 依赖
+# ============================================================
+
+# --- Tree-sitter 核心 ---
+tree-sitter>=0.21.0
+
+# --- Tree-sitter 语言 binding ---
+# 每个语言需要独立的 binding 包
+# 注意: tree-sitter-cpp 的包名在不同版本中可能不同
+# 推荐方式: 从 Git 直接安装
+# pip install git+https://github.com/tree-sitter/tree-sitter-cpp.git
+# pip install git+https://github.com/tree-sitter/tree-sitter-python.git
+
+# --- 去标识化 ---
+# (标准库 hashlib, 无额外依赖)
+
+# --- YAML 配置 ---
+PyYAML>=6.0
+
+# --- JSON 处理 ---
+orjson>=3.9.0  # 快速 JSON 序列化
+
+# --- MCP Server ---
+mcp>=1.0.0
+starlette>=0.37.0
+uvicorn>=0.29.0
+
+# --- 数据处理 ---
+pydantic>=2.0.0
+
+# --- 调用图构建 (Python 项目时可选用) ---
+# pycg>=0.0.1
+
+# --- 图表/可视化 (可选) ---
+# matplotlib>=3.7.0
+# networkx>=3.2
+
+# --- 本地 LLM (可选) ---
+# ollama>=0.1.0
+# llama-cpp-python>=0.2.0
+
+# --- Clang 绑定 (可选，用于 Python 调用 Clang) ---
+# libclang>=16.0.0
+
+# --- 日志 ---
+loguru>=0.7.0
+
+# --- CLI 参数解析 ---
+click>=8.1.0
+rich>=13.0.0
+
+# --- 进度条 ---
+tqdm>=4.66.0
+
+# --- 测试 ---
+pytest>=7.0.0
+pytest-asyncio>=0.21.0

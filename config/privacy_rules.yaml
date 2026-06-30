@@ -1,0 +1,195 @@
+# ============================================================
+# 隐私规则细粒度配置
+# ============================================================
+# 此文件定义了 IR 生成过程中的每个字段如何处理。
+# 规则优先级: field_rules > pattern_rules > default_rule
+
+version: "1.0.0"
+
+# 默认规则: 当字段未在下方列出时
+default_rule: "hash"  # hash | retain | strip
+
+# --------------------------------------------------------
+# 字段级别的处理规则
+# --------------------------------------------------------
+field_rules:
+  # ---- Symbol 相关 ----
+  "symbol.id":
+    action: "retain"           # 内部 ID，非原始信息
+    method: null
+
+  "symbol.kind":
+    action: "retain"
+    method: null
+
+  "symbol.name":
+    action: "hash"
+    method: "sha256"
+    note: "函数名/类名/变量名 — 保护业务意图"
+
+  "symbol.signature.params[*].name":
+    action: "hash"
+    method: "sha256"
+
+  "symbol.signature.params[*].type":
+    action: "retain"
+    method: null
+    note: "类型信息是泛化的，用于类型图构建"
+
+  "symbol.signature.return_type":
+    action: "retain"
+    method: null
+
+  "symbol.signature.is_virtual":
+    action: "retain"
+    method: null
+
+  "symbol.signature.is_slot":
+    action: "retain"
+    method: null
+    note: "Qt slot 标记 — 对理解架构重要"
+
+  "symbol.signature.is_signal":
+    action: "retain"
+    method: null
+
+  "symbol.signature.access":
+    action: "retain"
+    method: null
+    note: "public/private/protected — 影响调用图分析"
+
+  # ---- 位置信息 ----
+  "symbol.location.file":
+    action: "conditional"
+    method: "hash"
+    condition: "privacy_level != 'verbose'"
+
+  "symbol.location.line_range":
+    action: "retain"
+    method: null
+    note: "行号 — 便于大模型定位问题区域"
+
+  # ---- 复杂度 ----
+  "symbol.complexity.*":
+    action: "retain"
+    method: null
+    note: "圈复杂度/认知复杂度/行数 — 统计信息无法还原代码"
+
+  # ---- 调用图 ----
+  "call_graph[*].caller":
+    action: "retain"
+    method: null
+    note: "symbol ID 引用，不是原始名称"
+
+  "call_graph[*].callee":
+    action: "retain"
+    method: null
+
+  "call_graph[*].call_type":
+    action: "retain"
+    method: null
+    note: "static_call | virtual_call | signal_slot | callback"
+
+  # ---- 数据流 ----
+  "data_flow[*].variable_name":
+    action: "hash"
+    method: "sha256"
+
+  "data_flow[*].type":
+    action: "retain"
+    method: null
+
+  "data_flow[*].defined_at":
+    action: "retain"
+    method: null
+
+  "data_flow[*].used_at":
+    action: "retain"
+    method: null
+
+  # ---- 类型图 ----
+  "type_graph[*].type_name":
+    action: "hash"
+    method: "sha256"
+
+  "type_graph[*].fields[*].name":
+    action: "hash"
+    method: "sha256"
+
+  "type_graph[*].fields[*].type":
+    action: "retain"
+    method: null
+
+  "type_graph[*].inherits_from":
+    action: "retain"
+    method: null
+    note: "继承链是结构信息"
+
+  # ---- 字符串/注释 ----
+  "string_literals":
+    action: "strip"
+    method: null
+    note: "字符串字面量可能包含业务敏感信息"
+
+  "comments":
+    action: "strip"
+    method: null
+
+  "comment_density":
+    action: "retain"
+    method: null
+    note: "注释占代码比例 — 统计信息"
+
+  # ---- 文件路径 ----
+  "file_path":
+    action: "conditional"
+    method: "hash"
+    condition: "privacy_level != 'verbose'"
+
+  "include_path":
+    action: "retain"
+    method: null
+    note: "#include <QWidget> — 公开的系统头文件路径"
+
+  # ---- Qt 特有 ----
+  "qt_meta.signals":
+    action: "retain"
+    method: null
+
+  "qt_meta.slots":
+    action: "retain"
+    method: null
+
+  "qt_meta.properties":
+    action: "retain"
+    method: null
+
+# --------------------------------------------------------
+# 模式规则: 基于正则的内容过滤
+# --------------------------------------------------------
+pattern_rules:
+  - pattern: "(?i)(password|secret|api[_-]?key|token|auth[_-]?token|private[_-]?key|credential)"
+    action: "redact"
+    replacement: "[REDACTED_CREDENTIAL]"
+    scope: "all"
+
+  - pattern: "\\b\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\b"
+    action: "redact"
+    replacement: "[REDACTED_IP]"
+    scope: "string_literals"
+
+  - pattern: "(?i)(jdbc|mongodb|redis|mysql|postgresql)://[^\\s]+"
+    action: "redact"
+    replacement: "[REDACTED_CONNECTION_STRING]"
+    scope: "string_literals"
+
+# --------------------------------------------------------
+# Qt 特有豁免: MOC 生成代码中的名称
+# --------------------------------------------------------
+qt_exemptions:
+  - pattern: "^moc_"
+    description: "MOC 生成文件名 — 无敏感信息"
+  - pattern: "^qrc_"
+    description: "QRC 编译文件名"
+  - pattern: "^ui_"
+    description: "UIC 生成头文件"
