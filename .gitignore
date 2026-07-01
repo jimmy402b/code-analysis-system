@@ -21,8 +21,9 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Test targets (externally cloned)
-test_targets/
+# Test targets (managed as git submodule, only ignore build artifacts)
+test_targets/**/build/
+test_targets/**/cmake-build-*/
 
 # Compilation artifacts for compiler-based analysis
 *.obj
