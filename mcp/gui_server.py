@@ -135,8 +135,14 @@ async function runAnalysis() {
   const btn = document.getElementById('btnAnalyze');
   const status = document.getElementById('status');
   btn.disabled = true;
-  btn.textContent = '⏳ 分析中...';
+  btn.textContent = '...';
   status.textContent = '';
+
+  const t0 = Date.now();
+  const timer = setInterval(() => {
+    const elapsed = Math.round((Date.now()-t0)/1000);
+    btn.textContent = '... ' + elapsed + 's';
+  }, 1000);
 
   const body = JSON.stringify({
     project: document.getElementById('projectPath').value,
@@ -145,17 +151,38 @@ async function runAnalysis() {
     build_dir: document.getElementById('buildDir').value || null,
   });
 
+  // 5 minute timeout for large projects
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), 300000);
+
   try {
-    const resp = await fetch('/api/analyze', {method:'POST',headers:{'Content-Type':'application/json'},body});
+    const resp = await fetch('/api/analyze', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body,
+      signal: ctrl.signal,
+    });
+    clearTimeout(timeout);
     const data = await resp.json();
     if (data.error) { throw new Error(data.error); }
     currentData = data.public_ir;
     currentLocal = data.local_ir;
     renderResults(data);
-    toast('分析完成','success');
+    const elapsed = Math.round((Date.now()-t0)/1000);
+    toast('analysis complete in ' + elapsed + 's','success');
+    if(data.truncated) {
+      status.textContent = 'Note: display truncated. Full IR saved to disk.';
+    }
   } catch(e) {
-    toast(e.message || '分析失败','error');
-    status.textContent = '❌ ' + (e.message || 'Failed');
+    clearTimeout(timeout);
+    if(e.name === 'AbortError') {
+      toast('analysis timed out (>5min) — project may be too large','error');
+    } else if(e.message === 'Failed to fetch') {
+      toast('Cannot reach server — try restarting the application','error');
+    } else {
+      toast(e.message || 'analysis failed','error');
+    }
+    status.textContent = 'error: ' + (e.message || 'Failed');
   } finally {
     btn.disabled = false;
     btn.textContent = '▶ 开始分析';
@@ -355,10 +382,29 @@ async def api_analyze(request: Request) -> JSONResponse:
             try: local_ir = json.load(f)
             except: pass
 
+    # 截断大 IR 以防止浏览器 OOM (完整 IR 保留在磁盘)
+    MAX_SYMBOLS = 5000
+    MAX_EDGES = 10000
+    truncated = False
+
+    public_display = dict(public_ir)
+    if len(public_display.get("symbols", [])) > MAX_SYMBOLS:
+        public_display["symbols"] = public_display["symbols"][:MAX_SYMBOLS]
+        truncated = True
+    if len(public_display.get("call_graph", [])) > MAX_EDGES:
+        public_display["call_graph"] = public_display["call_graph"][:MAX_EDGES]
+        truncated = True
+
+    local_display = dict(local_ir)
+    if len(local_display.get("symbols", [])) > MAX_SYMBOLS:
+        local_display["symbols"] = local_display["symbols"][:MAX_SYMBOLS]
+
     return JSONResponse({
         "success": True,
-        "public_ir": public_ir,
-        "local_ir": local_ir,
+        "public_ir": public_display,
+        "local_ir": local_display,
+        "truncated": truncated,
+        "note": f"Display truncated to {MAX_SYMBOLS} symbols/{MAX_EDGES} edges. Full IR on disk." if truncated else "",
     })
 
 
