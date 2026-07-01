@@ -2,9 +2,10 @@
 Code Analysis System — CLI entry point.
 
 Usage:
+  code-analysis gui      [--host 127.0.0.1] [--port 9595]
   code-analysis generate --project <dir> [--backend treesitter|compiler] [--output <file>]
-  code-analysis serve     --ir <file> [--host 127.0.0.1] [--port 9595]
-  code-analysis verify    [--project <dir>]
+  code-analysis serve    --ir <file> [--host 127.0.0.1] [--port 9595]
+  code-analysis verify   [--project <dir>]
 """
 
 import sys
@@ -26,6 +27,20 @@ def cmd_generate():
     gen_main()
 
 
+def cmd_gui():
+    """Launch web-based GUI (browser)."""
+    from mcp.gui_server import start_gui
+    args = sys.argv[2:]
+    host = "127.0.0.1"
+    port = 9595
+    for i, a in enumerate(args):
+        if a == "--host" and i+1 < len(args):
+            host = args[i+1]
+        elif a == "--port" and i+1 < len(args):
+            port = int(args[i+1])
+    start_gui(host, port)
+
+
 def cmd_serve():
     """Start MCP server for LLM interaction."""
     from mcp.server import main as serve_main
@@ -45,6 +60,7 @@ def cmd_verify():
 
 
 COMMANDS = {
+    "gui": cmd_gui,
     "generate": cmd_generate,
     "serve": cmd_serve,
     "verify": cmd_verify,

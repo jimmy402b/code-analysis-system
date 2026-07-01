@@ -16,6 +16,8 @@ a = Analysis(
         # Config files
         (str(_PROJECT / 'config.yaml'), '.'),
         (str(_PROJECT / 'config' / 'privacy_rules.yaml'), 'config'),
+        # Main script (needed at runtime by GUI)
+        (str(_PROJECT / 'ir_generator.py'), '.'),
     ],
     hiddenimports=[
         # tree-sitter native bindings
@@ -37,6 +39,7 @@ a = Analysis(
         'deidentifier.deidentifier',
         'mcp',
         'mcp.server',
+        'mcp.gui_server',
         'llm_local',
         'llm_local.summarizer',
         'utils',
