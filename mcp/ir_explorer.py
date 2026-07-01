@@ -354,11 +354,19 @@ def start_explorer(ir_path: str, local_path: str | None = None,
                    host: str = "127.0.0.1", port: int = 9696):
     """启动 IR Explorer 服务器"""
     import uvicorn
+    import webbrowser
+    import threading
 
     load_ir(Path(ir_path), Path(local_path) if local_path else None)
 
-    print(f"\n  IR Explorer: http://{host}:{port}")
+    url = f"http://{host}:{port}"
+    print(f"\n  IR Explorer: {url}")
     print(f"  Press Ctrl+C to stop\n")
+
+    def _open():
+        import time; time.sleep(1)
+        webbrowser.open(url)
+    threading.Thread(target=_open, daemon=True).start()
 
     app = create_app()
     uvicorn.run(app, host=host, port=port, log_level="warning")

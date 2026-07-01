@@ -90,12 +90,25 @@ COMMANDS = {
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
-        print(__doc__)
-        print("Available commands:")
-        for name, func in COMMANDS.items():
-            print(f"  {name:12s}  {func.__doc__ or ''}")
-        sys.exit(1)
+    # 双击启动 → 自动开 GUI
+    if len(sys.argv) < 2:
+        print("No command specified, launching GUI...")
+        print("Use --help for CLI usage.\n")
+        cmd_gui()
+        return
+
+    if sys.argv[1] not in COMMANDS:
+        print(f"Unknown command: {sys.argv[1]}")
+        print("Available: " + ", ".join(COMMANDS.keys()))
+        print("No arguments = launch GUI\n")
+        # 如果是交互式终端, 给出选择; 否则直接开 GUI
+        if not sys.stdin.isatty():
+            print("(non-interactive terminal — launching GUI)")
+            cmd_gui()
+        else:
+            input("Press Enter to launch GUI, or Ctrl+C to exit...")
+            cmd_gui()
+        return
 
     cmd = sys.argv[1]
     COMMANDS[cmd]()

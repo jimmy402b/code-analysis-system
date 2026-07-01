@@ -377,9 +377,21 @@ def create_gui_app() -> Starlette:
 def start_gui(host: str = "127.0.0.1", port: int = 9595):
     """启动 GUI 服务器"""
     import uvicorn
+    import webbrowser
+    import threading
+
     app = create_gui_app()
-    print(f"\n  Code Analysis GUI: http://{host}:{port}")
+    url = f"http://{host}:{port}"
+    print(f"\n  Code Analysis GUI: {url}")
     print(f"  Press Ctrl+C to stop\n")
+
+    # 自动打开浏览器 (延迟1秒确保服务器就绪)
+    def _open():
+        import time
+        time.sleep(1)
+        webbrowser.open(url)
+    threading.Thread(target=_open, daemon=True).start()
+
     uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
