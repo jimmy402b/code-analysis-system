@@ -40,6 +40,7 @@ a = Analysis(
         'mcp',
         'mcp.server',
         'mcp.gui_server',
+        'mcp.ir_explorer',
         'llm_local',
         'llm_local.summarizer',
         'utils',
