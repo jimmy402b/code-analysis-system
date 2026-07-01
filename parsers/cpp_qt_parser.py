@@ -106,16 +106,30 @@ class CppQtParser(TreeSitterBase):
     # Main entry point
     # -----------------------------------------------------------
 
-    def parse_project(self, project_path: Path) -> tuple[list[Symbol], list[CallEdge], ...]:
-        """解析整个项目，返回所有 IR 组件"""
+    def parse_project(self, project_path: Path,
+                      file_list: list[Path] | None = None) -> tuple:
+        """
+        解析整个项目，返回所有 IR 组件。
+
+        如果提供 file_list, 则只解析列表中的文件 (由 HeaderResolver 预筛选)。
+        否则自动遍历 project_path 收集文件 (向后兼容)。
+        """
         logger.info(f"Parsing project: {project_path}")
 
         # 重置状态
         self._reset_state()
 
         # 1. 收集所有需要解析的文件
-        cpp_files = self._collect_files(project_path)
-        logger.info(f"Found {len(cpp_files)} C++ files to parse")
+        if file_list is not None:
+            # 使用预筛选的文件列表 (HeaderResolver 已区分项目/外部)
+            cpp_files = [f for f in file_list
+                        if f.suffix in (".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx")]
+            logger.info(f"Using {len(cpp_files)} pre-resolved files "
+                       f"({len([f for f in cpp_files if f.suffix in ('.cpp','.cc','.cxx')])} sources, "
+                       f"{len([f for f in cpp_files if f.suffix in ('.h','.hpp','.hxx')])} headers)")
+        else:
+            cpp_files = self._collect_files(project_path)
+            logger.info(f"Found {len(cpp_files)} C++ files to parse")
 
         # 2. 逐文件解析，提取符号和调用
         from tqdm import tqdm
@@ -296,12 +310,18 @@ class CppQtParser(TreeSitterBase):
 
         name_node = None
         if declarator:
-            name_node = self._find_child(declarator, "identifier")
-            # 也可能是 qualified_identifier (ClassName::methodName)
+            # 函数名可能是: identifier / field_identifier / qualified_identifier
+            name_node = (
+                self._find_child(declarator, "identifier") or
+                self._find_child(declarator, "field_identifier")
+            )
             if name_node is None:
                 qual_id = self._find_child(declarator, "qualified_identifier")
                 if qual_id:
-                    name_node = self._find_child(qual_id, "identifier")
+                    name_node = (
+                        self._find_child(qual_id, "identifier") or
+                        self._find_child(qual_id, "field_identifier")
+                    )
             # 析构函数: ~ClassName
             if name_node is None:
                 dtor = self._find_child(declarator, "destructor_name")
@@ -414,7 +434,8 @@ class CppQtParser(TreeSitterBase):
         if declarator is None:
             return
 
-        name_node = self._find_child(declarator, "identifier")
+        name_node = self._find_child(declarator, "identifier") or \
+                     self._find_child(declarator, "field_identifier")
         if name_node is None:
             return
 
@@ -442,6 +463,7 @@ class CppQtParser(TreeSitterBase):
 
         for call_node in call_exprs:
             func_node = self._find_child(call_node, "identifier") or \
+                        self._find_child(call_node, "field_identifier") or \
                         self._find_child(call_node, "qualified_identifier") or \
                         self._find_child(call_node, "field_expression")
 

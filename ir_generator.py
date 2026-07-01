@@ -95,20 +95,37 @@ def main(project: str, language: str, output: str, privacy_level: str,
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # -----------------------------------------------------------
-    # Phase 1: 文件遍历
+    # Phase 1: 文件遍历 + 头文件解析
     # -----------------------------------------------------------
-    logger.info("Phase 1/5: Walking project files...")
-    walker = ProjectWalker(project_path)
-    file_category = walker.walk()
+    logger.info("Phase 1/5: Collecting project files + resolving headers...")
+
+    # 使用 HeaderResolver 精确区分项目代码 vs 外部依赖
+    from utils.header_resolver import resolve_project_files, HeaderResolver
+
+    all_files = resolve_project_files(project_path)
+
+    # 按类型分类
+    sources = [f for f in all_files if f.suffix in (".cpp", ".cc", ".cxx")]
+    headers = [f for f in all_files if f.suffix in (".h", ".hpp", ".hxx", ".hh")]
+    # UI/QML 文件另外收集
+    ui_files = list(project_path.rglob("*.ui"))
+    qml_files = list(project_path.rglob("*.qml"))
 
     logger.info(
-        f"  Sources: {len(file_category.sources)}, "
-        f"Headers: {len(file_category.headers)}, "
-        f"UI: {len(file_category.ui_files)}, "
-        f"QML: {len(file_category.qml_files)}"
+        f"  Sources: {len(sources)}, "
+        f"Headers (project-local): {len(headers)}, "
+        f"Total: {len(all_files)}"
     )
 
-    if len(file_category.sources) == 0:
+    # 对外部引用的头文件做统计
+    resolver = HeaderResolver(project_path)
+    classification = resolver.classify_includes(sources)
+    logger.info(
+        f"  External refs: {len(classification['external'])} "
+        f"(stdlib, Qt, Boost, etc. — excluded from analysis)"
+    )
+
+    if len(sources) == 0:
         logger.error("No source files found! Check project path.")
         sys.exit(1)
 
@@ -130,7 +147,7 @@ def main(project: str, language: str, output: str, privacy_level: str,
         (
             symbols, call_edges, data_flows, control_flows,
             type_edges, module_deps, overview, qt_summary, hash_map,
-        ) = parser.parse_project(project_path)
+        ) = parser.parse_project(project_path, file_list=all_files)
 
     elif backend == "clang":
         from parsers.clang_symbol_table import ClangSymbolTableParser
