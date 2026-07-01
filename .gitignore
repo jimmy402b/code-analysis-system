@@ -33,3 +33,6 @@ test_targets/
 *.exp
 *.lib
 compile_commands.json
+dist/
+build/
+*.spec.bak
